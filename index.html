@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sarin's job search hub</title>
+<script src="js/claude-shim.js"></script>
+<meta name="description" content="A personal job search hub with two views: a job tracker and a resume editor. Search live job listings, save roles, get help drafting cover letters and form answers, track interview dates, get a short company prep note for each role, move them through saved, applied, interview and offer, and search job boards. Edit your resume with a live preview and check it against a job description for missing keywords. Clean white layout with a green stats band, like an application tracker or CV builder.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f2ec);--sub:light-dark(#555a63,#9fb3a8);--g:#00a862;--gd:light-dark(#007a47,#3fd394);--mist:light-dark(#eafaf2,#0e2a1c);--line:light-dark(#e2e6ea,#1f3a2c);--card:light-dark(#fff,#0b1d14);--red:light-dark(#c2272d,#ff7a7f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+input,select,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
+textarea{min-height:90px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer;font-weight:500}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+label{display:block;font-size:14px;font-weight:500;color:var(--sub);margin-bottom:12px}
+label input,label select,label textarea{margin-top:4px;color:var(--ink)}
+a{color:var(--gd)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding-block:18px}
+header h1{font-size:clamp(28px,4vw,40px)}
+nav{display:flex;gap:6px;background:var(--mist);padding:4px;border-radius:10px}
+nav button{border:0;background:transparent}
+nav button[aria-selected=true]{background:var(--card);box-shadow:0 1px 3px #0002}
+#note{font-size:13px;color:var(--sub);width:100%;margin:0}
+</style>
+<header><div class="wrap">
+  <h1>Sarin's job search</h1>
+  <nav role="tablist">
+    <button role="tab" id="t-jobs" aria-selected="true">Jobs</button>
+    <button role="tab" id="t-cv" aria-selected="false">Resume</button>
+    <button id="t-set" aria-label="Settings">Settings</button>
+  </nav>
+  <p id="note">Loading your saved data…</p>
+</div>
+<div class="wrap" id="set" hidden style="padding-bottom:18px">
+  <div class="box" style="margin:0">
+    <h2 style="font-size:20px;margin-bottom:8px">Settings</h2>
+    <p style="margin:0 0 10px;font-size:14px;color:var(--sub)">Job search, prep notes and drafting use Claude through an Anthropic API key (console.anthropic.com). The key is kept in this browser only. Use it on your own device.</p>
+    <div class="row" style="align-items:end"><label style="flex:1 1 260px;margin:0">Anthropic API key<input id="set-key" type="password" autocomplete="off" placeholder="sk-ant-…"></label><button class="pri" id="set-save">Save key</button><button id="set-clear">Remove key</button></div>
+    <div class="row" style="margin-top:12px"><button id="set-exp">Export my data</button><label style="margin:0" class="links"><a style="cursor:pointer" id="set-imp-l">Import data</a><input id="set-imp" type="file" accept=".json" hidden></label><span id="set-msg" style="font-size:14px;color:var(--sub);align-self:center"></span></div>
+  </div>
+</div></header>
+
+<style>
+.band{background:var(--g);color:#fff}
+.band .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:4px 16px;padding-block:22px}
+.stat b{display:block;font:600 clamp(34px,5vw,52px)/1 "Space Grotesk",sans-serif}
+.stat span{font-size:14px;opacity:.92}
+</style>
+<main id="v-jobs">
+<section class="band"><div class="wrap" id="stats"></div></section>
+
+<style>
+.find{padding-block:26px 6px}
+.find h2{font-size:clamp(24px,3vw,30px);margin-bottom:12px}
+.fbar{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+@media(max-width:760px){.fbar{grid-template-columns:minmax(0,1fr)}}
+.fbar label{margin:0}
+#fmsg{font-size:14px;color:var(--sub);margin:10px 0 0;min-height:20px}
+.res{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;margin-top:12px}
+.res .job{margin:0;display:flex;flex-direction:column}
+.res .job .row{margin-top:auto;padding-top:8px}
+.res .src{font-size:13px;color:var(--sub)}
+.res .job.got{opacity:.6}
+</style>
+<section class="wrap find">
+  <h2>Find jobs</h2>
+  <form class="fbar" id="ff">
+    <label>Role<input id="fd-role" value="Maintenance engineer" required></label>
+    <label>Location<input id="fd-loc" value="Brighton"></label>
+    <label>Anything else<input id="fd-x" placeholder="Pharma, marine, shift work…"></label>
+    <button class="pri" id="fd-go">Find jobs</button>
+  </form>
+  <p id="fmsg"></p>
+  <div class="res" id="res"></div>
+</section>
+
+<style>
+.ivs{padding-block:18px 0}
+.ivs h2{font-size:22px;margin-bottom:10px}
+.ivg{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.iv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--card)}
+.iv .d{grid-row:span 3;text-align:center;background:var(--mist);border-radius:8px;padding:6px 10px;font:600 13px/1.2 "Space Grotesk",sans-serif;color:var(--gd)}
+.iv .d b{display:block;font-size:26px;color:var(--ink)}
+.iv h3{font-size:17px}
+.iv .meta{margin:0}
+.iv .row{grid-column:1/-1;margin-top:6px}
+.iv .soon{color:var(--g);font-weight:600}
+</style>
+<section class="wrap ivs">
+  <h2>Upcoming interviews</h2>
+  <div class="ivg" id="ivs"></div>
+</section>
+
+<style>
+.jobs{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:28px;padding-block:28px}
+@media(max-width:860px){.jobs{grid-template-columns:minmax(0,1fr)}}
+aside h2,.list h2{font-size:22px;margin-bottom:14px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.box{background:var(--mist);border-radius:12px;padding:18px;margin-bottom:20px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);text-decoration:none;font-weight:500}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tools input{flex:1 1 200px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.chips button{border-radius:99px;min-height:40px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.job{border:1px solid var(--line);border-left:5px solid var(--c,var(--line));border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--card)}
+.job h3{font-size:19px}
+.meta{color:var(--sub);font-size:14px;margin:2px 0 8px}
+.job p{margin:6px 0;white-space:pre-wrap;font-size:15px}
+.job .row{align-items:center;margin-top:8px}
+.job select{width:auto;min-width:140px}
+.del{color:var(--red)}
+.samp{font-size:13px;color:var(--sub);margin:-6px 0 12px}
+.empty{color:var(--sub);padding:30px 0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:10px;display:none;gap:10px;align-items:center;z-index:9}
+#toast button{background:transparent;color:inherit;border-color:#fff6}
+</style>
+<div class="wrap jobs">
+  <aside>
+    <div class="box">
+      <h2 id="fh">Add a job</h2>
+      <form id="jf">
+        <label>Job title<input id="f-title" required></label>
+        <label>Company<input id="f-co" required></label>
+        <div class="two">
+          <label>Location<input id="f-loc"></label>
+          <label>Salary<input id="f-sal"></label>
+        </div>
+        <label>Job link<input id="f-link" type="url" placeholder="https://"></label>
+        <div class="two">
+          <label>Status<select id="f-st"></select></label>
+          <label>Date<input id="f-date" type="date"></label>
+        </div>
+        <label>Notes<textarea id="f-notes" placeholder="Contact, next step, deadline…"></textarea></label>
+        <div class="row"><button class="pri" type="submit" id="f-save">Add job</button><button type="button" id="f-cancel" hidden>Cancel</button></div>
+      </form>
+    </div>
+    <div class="box">
+      <h2>Search job boards</h2>
+      <div class="two">
+        <label>Role<input id="q-role" value="Mechanical engineer"></label>
+        <label>Where<input id="q-loc" value="Brighton"></label>
+      </div>
+      <div class="links" id="boards"></div>
+    </div>
+  </aside>
+  <section class="list">
+    <h2>Your jobs</h2>
+    <div class="tools"><input id="q" type="search" placeholder="Search title, company, notes" aria-label="Search jobs"></div>
+    <div class="chips" id="chips"></div>
+    <p class="samp" id="samp" hidden>Sample jobs — they disappear when you add your first one.</p>
+    <div id="list"></div>
+  </section>
+</div>
+</main>
+
+<style>
+#v-cv{padding-block:28px}
+.cv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px}
+@media(max-width:960px){.cv{grid-template-columns:minmax(0,1fr)}}
+.ed h2{font-size:22px;margin:22px 0 12px}.ed h2:first-child{margin-top:0}
+.ent{border:1px solid var(--line);border-radius:10px;padding:14px 14px 2px;margin-bottom:12px;background:var(--card)}
+.ent .rm{color:var(--red);min-height:36px;margin-bottom:12px}
+.paper{background:#fff;color:#16181c;border-radius:6px;box-shadow:0 2px 18px #0002;padding:clamp(20px,4vw,44px);position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}
+@media(max-width:960px){.paper{position:static;max-height:none}}
+.paper h1{font-size:30px;color:#0b0b10}
+.paper .hl{color:#007a47;font-weight:600;margin:4px 0}
+.paper .ct{font-size:14px;color:#555a63;margin-bottom:14px}
+.paper h4{font:600 15px "Space Grotesk",sans-serif;border-bottom:2px solid #00a862;padding-bottom:3px;margin:18px 0 8px}
+.paper .it{margin-bottom:10px}
+.paper .it b{display:block}
+.paper .it i{font-style:normal;color:#555a63;font-size:14px}
+.paper ul{margin:4px 0 0;padding-left:18px}
+.paper p{margin:0}
+.paper .sk{display:flex;flex-wrap:wrap;gap:6px}
+.paper .sk span{background:#eafaf2;border-radius:4px;padding:2px 8px;font-size:14px}
+.ptools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+.match{margin-top:28px;background:var(--mist);border-radius:12px;padding:18px}
+.match h2{font-size:22px;margin-bottom:6px}
+.kw{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.kw span{padding:3px 10px;border-radius:99px;font-size:14px;border:1px solid var(--line);background:var(--card)}
+.kw .ok{background:var(--g);color:#fff;border-color:var(--g)}
+.score{font:600 40px/1 "Space Grotesk",sans-serif;color:var(--gd)}
+</style>
+<main id="v-cv" class="wrap" hidden>
+  <div class="cv">
+    <div class="ed" id="ed"></div>
+    <div>
+      <div class="ptools"><button id="cp-txt">Copy as text</button><span id="cpmsg" style="font-size:14px;color:var(--sub)"></span></div>
+      <p class="samp" id="cvsamp" hidden>Sample content — edit the fields to make it yours.</p>
+      <article class="paper" id="paper"></article>
+    </div>
+  </div>
+  <section class="match">
+    <h2>Check against a job</h2>
+    <p style="margin:0 0 10px;color:var(--sub)">Paste a job description to see which of its key words your resume already covers.</p>
+    <textarea id="jd" placeholder="Paste the job description here" aria-label="Job description"></textarea>
+    <div id="mres"></div>
+  </section>
+</main>
+
+<style>
+#ap{position:fixed;inset:0;background:#0008;z-index:8;display:flex;justify-content:center;align-items:flex-start;padding:16px;overflow:auto}
+#ap[hidden]{display:none}
+.apb{background:var(--bg);border-radius:14px;width:min(860px,100%);padding:22px;margin-block:auto}
+.apb h2{font-size:24px}
+.apb .meta{margin-bottom:14px}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
+.steps button[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+#ap-out{min-height:260px;font-size:15px;line-height:1.55}
+.apfoot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}
+#ap-msg{font-size:14px;color:var(--sub)}
+</style>
+<div id="ap" hidden role="dialog" aria-modal="true" aria-labelledby="ap-h"><div class="apb">
+  <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 id="ap-h"></h2><div class="meta" id="ap-meta"></div></div><button id="ap-x" aria-label="Close">Close</button></div>
+  <label>Job description<textarea id="ap-jd" placeholder="Paste the job description from the posting for the best results"></textarea></label>
+  <div class="steps" id="ap-steps">
+    <button data-k="prep">Prep note</button>
+    <button data-k="cover">Write cover letter</button>
+    <button data-k="tailor">Tailor my resume</button>
+    <button data-k="answers">Answer form questions</button>
+  </div>
+  <textarea id="ap-out" aria-label="Draft" placeholder="Choose what you need above. Your draft appears here, and you can edit it before copying."></textarea>
+  <div class="apfoot"><span id="ap-msg"></span><div class="row"><button id="ap-copy">Copy</button><button id="ap-save">Save to this job</button><span id="ap-link"></span><button class="pri" id="ap-done">Mark as applied</button></div></div>
+  <div id="ap-src" class="links" style="font-size:14px"></div>
+  <p class="samp" style="margin:10px 0 0">Drafts use only what is in your resume. Prep notes come from a live web search. Read them through before you use them.</p>
+  <div class="box" style="margin:18px 0 0">
+    <h3 style="font-size:19px;margin-bottom:10px">Interview schedule</h3>
+    <label>Paste an interview email<textarea id="iv-mail" placeholder="Paste the invitation email and press Read schedule"></textarea></label>
+    <div class="row" style="margin-bottom:12px"><button id="iv-read">Read schedule from email</button><span id="iv-msg" style="font-size:14px;color:var(--sub);align-self:center"></span></div>
+    <div class="two">
+      <label>Date and time<input id="iv-when" type="datetime-local"></label>
+      <label>Type<input id="iv-type" placeholder="Video call, phone, on-site"></label>
+      <label>With<input id="iv-with" placeholder="Interviewer names"></label>
+      <label>Where or link<input id="iv-where"></label>
+    </div>
+    <label>Notes<input id="iv-notes" placeholder="Stage, what to bring"></label>
+    <button class="pri" id="iv-add">Add interview</button>
+    <div id="iv-list" style="margin-top:12px"></div>
+  </div>
+</div></div>
+
+<div id="toast" role="status"><span id="tmsg"></span><button id="undo">Undo</button></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const ST=[['saved','Saved','#8a94a6'],['applied','Applied','#2f6fe0'],['interview','Interview','#d98b00'],['offer','Offer','#00a862'],['rejected','Closed','#c2272d']];
+const SC=Object.fromEntries(ST.map(s=>[s[0],s]));
+
+const SAMPLE_JOBS=[
+ {id:'s1',sample:1,title:'Maintenance Engineer (Mechanical)',company:'Southdown Foods',location:'Shoreham-by-Sea',salary:'£38–42k',link:'',status:'interview',date:'2026-12-10',notes:'Shift pattern 4 on 4 off. Bring certificates.'},
+ {id:'s2',sample:1,title:'Process Technician',company:'Downs Pharma',location:'Worthing',salary:'£32–36k',link:'',status:'applied',date:'2026-12-05',notes:''},
+ {id:'s3',sample:1,title:'Marine Engineer, Workboats',company:'Harbour Marine Services',location:'Newhaven',salary:'',link:'',status:'saved',date:'2026-12-16',notes:'Deadline 8 January.'}];
+const SAMPLE_CV={name:'Sarin Jose',headline:'Mechanical engineer · Marine and pharmaceutical manufacturing',email:'you@example.com',phone:'',location:'Brighton, UK',links:'',
+ summary:'Trained mechanical engineer with sea time as a Third Engineer and hands-on experience as a Setter Technician in regulated pharmaceutical manufacturing. Strong on planned maintenance, fault finding and working safely to procedure.',
+ skills:'Mechanical maintenance, Fault finding, Planned preventive maintenance, GMP, Machine setting, Marine engines, Health and safety, Technical documentation',
+ exp:[{role:'Setter Technician',org:'Pharmaceutical manufacturer',dates:'Dates',points:'Set up and changed over production machines to GMP standards\nFound and fixed mechanical faults to keep lines running\nCompleted batch records and line clearance checks'},
+  {role:'Third Engineer',org:'Shipping company',dates:'Dates',points:'Ran and maintained main and auxiliary engines, pumps and purifiers\nCarried out planned maintenance and watchkeeping in the engine room'}],
+ edu:[{course:'BEng / Diploma, Mechanical or Marine Engineering',school:'Institution',dates:''}]};
+
+let jobs=[],cv=null,cvSample=false,filter='all',editing=null,lastDel=null,store=null,ready=false,cvLoaded=false;
+
+/* ---------- storage ---------- */
+const LS='job-hub-v1';
+function lsRead(){try{return JSON.parse(localStorage.getItem(LS)||'null')}catch{return null}}
+function lsWrite(){try{localStorage.setItem(LS,JSON.stringify({jobs:jobs.filter(j=>!j.sample),cv:cvSample?null:cv}))}catch{}}
+const saveJob=j=>{if(store)store.doc(store.base+'/'+j.id).set(j).catch(fail);else lsWrite()};
+const delJob=j=>{if(store)store.doc(store.base+'/'+j.id).delete().catch(fail);else lsWrite()};
+let cvT=null,cvBusy=false,cvAgain=false;
+function saveCv(){cvSample=false;$('cvsamp').hidden=true;clearTimeout(cvT);cvT=setTimeout(flushCv,700)}
+async function flushCv(){if(!store)return lsWrite();if(cvBusy){cvAgain=true;return}cvBusy=true;try{await store.doc(store.base+'/resume').set({kind:'resume',...JSON.parse(JSON.stringify(cv))})}catch(e){fail(e)}cvBusy=false;if(cvAgain){cvAgain=false;flushCv()}}
+function fail(){$('note').textContent='Could not save the last change. Check your connection and try again.'}
+
+function start(local){
+  ready=true;
+  if(local){const d=lsRead();jobs=d?.jobs||[];cv=d?.cv||null;$('note').textContent='Saving in this browser only.'}
+  if(!jobs.length)jobs=SAMPLE_JOBS.map(j=>({...j}));
+  if(!cv){cv=JSON.parse(JSON.stringify(SAMPLE_CV));cvSample=true}
+  cvLoaded=true;renderAll();renderEd();loadInbox();
+}
+async function init(){
+  let done=false;const t=setTimeout(()=>{if(!done){done=true;start(true)}},10000);
+  try{
+    const db=await window.claude?.use('db'),u=await window.claude?.use('user');
+    if(!db||!u)throw 0;
+    const id=await u.id();if(!id)throw 0;
+    const base='data/users/'+id;
+    db.collection(base).onSnapshot(s=>{
+      if(s.metadata?.fromCache&&!s.docs.length)return;
+      const rows=s.docs.map(d=>d.data());
+      const stored=rows.filter(r=>r.kind!=='resume');
+      if(!done){done=true;clearTimeout(t);store=Object.assign(db,{base});$('note').textContent='Saved to your account — private to you.';
+        jobs=stored.map(r=>({...r}));cv=rows.find(r=>r.kind==='resume');if(cv){cv={...cv};delete cv.kind;cv.exp=(cv.exp||[]).map(e=>({...e}));cv.edu=(cv.edu||[]).map(e=>({...e}))}
+        start(false);
+      }else{const samples=jobs.filter(j=>j.sample);jobs=stored.length?stored.map(r=>({...r})):samples;renderAll()}
+    },()=>{if(!done){done=true;clearTimeout(t);start(true)}});
+  }catch{if(!done){done=true;clearTimeout(t);start(true)}}
+}
+
+/* ---------- jobs ---------- */
+$('f-st').innerHTML=ST.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('');
+$('f-date').value=today();
+function renderStats(){
+  const real=jobs;const c=k=>real.filter(j=>j.status===k).length;
+  const act=c('applied')+c('interview')+c('offer');
+  $('stats').innerHTML=[['Tracking',real.length],['Applied',act],['Interviews',c('interview')],['Offers',c('offer')],['Reply rate',act?Math.round((c('interview')+c('offer'))/(act+c('rejected'))*100)+'%':'—']]
+   .map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+}
+function renderChips(){
+  $('chips').innerHTML=[['all','All',jobs.length],...ST.map(s=>[s[0],s[1],jobs.filter(j=>j.status===s[0]).length])]
+   .map(([k,l,n])=>`<button data-f="${k}" aria-pressed="${filter===k}">${l} ${n}</button>`).join('');
+}
+function renderList(){
+  const q=$('q').value.trim().toLowerCase();
+  const rows=jobs.filter(j=>(filter==='all'||j.status===filter)&&(!q||[j.title,j.company,j.location,j.notes].join(' ').toLowerCase().includes(q)))
+   .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  $('samp').hidden=!jobs.some(j=>j.sample);
+  $('list').innerHTML=rows.length?rows.map(j=>{const s=SC[j.status]||ST[0];const link=/^https:\/\//.test(j.link||'')?`<a href="${esc(j.link)}" target="_blank" rel="noopener">Open posting</a>`:'';
+    return `<article class="job" style="--c:${s[2]}" data-id="${esc(j.id)}">
+      <h3>${esc(j.title)}</h3>
+      <div class="meta">${esc([j.company,j.location,j.salary].filter(Boolean).join(' · '))}${j.date?' · '+esc(j.date):''}</div>
+      ${j.notes?`<p>${esc(j.notes)}</p>`:''}
+      ${(()=>{const n=(j.interviews||[]).map(v=>new Date(v.when)).filter(d=>+d>Date.now()-72e5).sort((a,b)=>a-b)[0];return n?`<p style="color:var(--gd);font-weight:600">Interview ${esc(fmtD(n)+', '+fmtT(n))}</p>`:''})()}
+      <div class="row"><select data-act="st" aria-label="Status">${ST.map(o=>`<option value="${o[0]}"${o[0]===j.status?' selected':''}>${o[1]}</option>`).join('')}</select>
+      <button data-act="apply" class="pri">Help me apply</button><button data-act="edit">Edit</button><button data-act="del" class="del">Delete</button>${link}</div></article>`}).join('')
+   :`<p class="empty">${jobs.length?'No jobs match this filter.':'No jobs yet — add one on the left.'}</p>`;
+}
+function renderAll(){renderStats();renderChips();renderList();renderIvs()}
+function dropSamples(){if(jobs.some(j=>j.sample))jobs=jobs.filter(j=>!j.sample)}
+function resetForm(){$('jf').reset();$('f-date').value=today();editing=null;$('fh').textContent='Add a job';$('f-save').textContent='Add job';$('f-cancel').hidden=true}
+$('jf').addEventListener('submit',e=>{
+  e.preventDefault();if(!ready)return;
+  const v={title:$('f-title').value.trim(),company:$('f-co').value.trim(),location:$('f-loc').value.trim(),salary:$('f-sal').value.trim(),link:$('f-link').value.trim(),status:$('f-st').value,date:$('f-date').value,notes:$('f-notes').value.trim()};
+  let j;
+  if(editing){j=jobs.find(x=>x.id===editing);Object.assign(j,v);if(j.sample){delete j.sample;dropSamples();jobs.push(j)}}
+  else{dropSamples();j={id:'j'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),...v};jobs.push(j)}
+  saveJob(j);resetForm();renderAll();
+});
+$('f-cancel').onclick=resetForm;
+$('list').addEventListener('change',e=>{if(e.target.dataset.act!=='st')return;const j=jobs.find(x=>x.id===e.target.closest('.job').dataset.id);j.status=e.target.value;if(!j.sample)saveJob(j);renderAll()});
+$('list').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const j=jobs.find(x=>x.id===b.closest('.job').dataset.id);
+  if(b.dataset.act==='edit'){editing=j.id;$('f-title').value=j.title;$('f-co').value=j.company;$('f-loc').value=j.location||'';$('f-sal').value=j.salary||'';$('f-link').value=j.link||'';$('f-st').value=j.status;$('f-date').value=j.date||'';$('f-notes').value=j.notes||'';
+    $('fh').textContent='Edit job';$('f-save').textContent='Save changes';$('f-cancel').hidden=false;$('f-title').focus();$('jf').scrollIntoView({block:'nearest'})}
+  if(b.dataset.act==='apply')openAp(j);
+  if(b.dataset.act==='del'){jobs=jobs.filter(x=>x!==j);if(!j.sample)delJob(j);lastDel=j;toast('Deleted “'+j.title+'”');renderAll()}
+});
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;renderChips();renderList()});
+$('q').addEventListener('input',renderList);
+let tt;function toast(m){$('tmsg').textContent=m;$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000)}
+$('undo').onclick=()=>{if(lastDel){jobs.push(lastDel);if(!lastDel.sample)saveJob(lastDel);lastDel=null;renderAll()}$('toast').style.display='none'};
+
+function renderBoards(){
+  const r=$('q-role').value.trim(),l=$('q-loc').value.trim(),e=encodeURIComponent,slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  $('boards').innerHTML=[
+   ['LinkedIn',`https://www.linkedin.com/jobs/search/?keywords=${e(r)}&location=${e(l)}`],
+   ['Indeed',`https://uk.indeed.com/jobs?q=${e(r)}&l=${e(l)}`],
+   ['Reed',`https://www.reed.co.uk/jobs/${slug(r)}-jobs${l?'-in-'+slug(l):''}`],
+   ['Totaljobs',`https://www.totaljobs.com/jobs/${slug(r)}${l?'/in-'+slug(l):''}`],
+   ['JustEngineers','https://www.justengineers.net/'],
+   ['Randstad','https://www.randstad.co.uk/jobs/']].map(([n,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join('');
+}
+$('q-role').addEventListener('input',renderBoards);$('q-loc').addEventListener('input',renderBoards);renderBoards();
+
+/* ---------- resume ---------- */
+const F=[['name','Full name'],['headline','Headline'],['email','Email'],['phone','Phone'],['location','Location'],['links','Website / LinkedIn']];
+function renderEd(){
+  $('cvsamp').hidden=!cvSample;
+  $('ed').innerHTML=`<h2>Details</h2><div class="two">${F.map(([k,l])=>`<label>${l}<input data-k="${k}" value="${esc(cv[k])}"></label>`).join('')}</div>
+   <label>Summary<textarea data-k="summary">${esc(cv.summary)}</textarea></label>
+   <label>Skills (comma separated)<input data-k="skills" value="${esc(cv.skills)}"></label>
+   <h2>Experience</h2>${cv.exp.map((x,i)=>`<div class="ent"><div class="two"><label>Role<input data-l="exp" data-i="${i}" data-f="role" value="${esc(x.role)}"></label><label>Company<input data-l="exp" data-i="${i}" data-f="org" value="${esc(x.org)}"></label></div>
+     <label>Dates<input data-l="exp" data-i="${i}" data-f="dates" value="${esc(x.dates)}"></label>
+     <label>Achievements (one per line)<textarea data-l="exp" data-i="${i}" data-f="points">${esc(x.points)}</textarea></label>
+     <button class="rm" data-rm="exp" data-i="${i}">Remove role</button></div>`).join('')}
+   <button data-add="exp">Add role</button>
+   <h2>Education</h2>${cv.edu.map((x,i)=>`<div class="ent"><div class="two"><label>Course<input data-l="edu" data-i="${i}" data-f="course" value="${esc(x.course)}"></label><label>School<input data-l="edu" data-i="${i}" data-f="school" value="${esc(x.school)}"></label></div>
+     <label>Dates<input data-l="edu" data-i="${i}" data-f="dates" value="${esc(x.dates)}"></label>
+     <button class="rm" data-rm="edu" data-i="${i}">Remove</button></div>`).join('')}
+   <button data-add="edu">Add education</button>`;
+  renderPaper();
+}
+function renderPaper(){
+  const c=cv,sk=(c.skills||'').split(',').map(s=>s.trim()).filter(Boolean);
+  $('paper').innerHTML=`<h1>${esc(c.name)||'Your name'}</h1>${c.headline?`<div class="hl">${esc(c.headline)}</div>`:''}
+   <div class="ct">${esc([c.email,c.phone,c.location,c.links].filter(Boolean).join('  ·  '))}</div>
+   ${c.summary?`<h4>Summary</h4><p>${esc(c.summary)}</p>`:''}
+   ${c.exp.length?`<h4>Experience</h4>${c.exp.map(x=>`<div class="it"><b>${esc(x.role)}${x.org?' — '+esc(x.org):''}</b><i>${esc(x.dates)}</i>${x.points?`<ul>${x.points.split('\n').filter(p=>p.trim()).map(p=>`<li>${esc(p.replace(/^[-•*]\s*/,''))}</li>`).join('')}</ul>`:''}</div>`).join('')}`:''}
+   ${c.edu.length?`<h4>Education</h4>${c.edu.map(x=>`<div class="it"><b>${esc(x.course)}${x.school?' — '+esc(x.school):''}</b><i>${esc(x.dates)}</i></div>`).join('')}`:''}
+   ${sk.length?`<h4>Skills</h4><div class="sk">${sk.map(s=>`<span>${esc(s)}</span>`).join('')}</div>`:''}`;
+  renderMatch();
+}
+$('ed').addEventListener('input',e=>{
+  const t=e.target;if(!cvLoaded)return;
+  if(t.dataset.k)cv[t.dataset.k]=t.value;else if(t.dataset.l)cv[t.dataset.l][+t.dataset.i][t.dataset.f]=t.value;else return;
+  renderPaper();saveCv();
+});
+$('ed').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.add)cv[b.dataset.add].push(b.dataset.add==='exp'?{role:'',org:'',dates:'',points:''}:{course:'',school:'',dates:''});
+  else if(b.dataset.rm)cv[b.dataset.rm].splice(+b.dataset.i,1);else return;
+  renderEd();saveCv();
+});
+function cvText(){
+  const c=cv;return [c.name,c.headline,[c.email,c.phone,c.location,c.links].filter(Boolean).join(' | '),'',c.summary&&'SUMMARY\n'+c.summary+'\n',
+   c.exp.length&&'EXPERIENCE\n'+c.exp.map(x=>`${x.role}${x.org?' — '+x.org:''}${x.dates?' ('+x.dates+')':''}\n`+(x.points||'').split('\n').filter(p=>p.trim()).map(p=>'• '+p.replace(/^[-•*]\s*/,'')).join('\n')).join('\n\n')+'\n',
+   c.edu.length&&'EDUCATION\n'+c.edu.map(x=>`${x.course}${x.school?' — '+x.school:''}${x.dates?' ('+x.dates+')':''}`).join('\n')+'\n',
+   c.skills&&'SKILLS\n'+c.skills].filter(x=>x!==false&&x!=null&&x!==undefined).join('\n').trim();
+}
+$('cp-txt').onclick=async()=>{try{await navigator.clipboard.writeText(cvText());$('cpmsg').textContent='Copied — paste into any application form.'}catch{$('cpmsg').textContent='Copy was blocked here. Select the preview text instead.'}};
+
+const STOP=new Set('about above after again against also among an and any are because been before being below between both but can could did does doing during each from further have having here into itself just more most much must other over own same should some such than that their them then there these they this those through under until very was were what when where which while who whom why will with within would you your our ours we work working team teams role join including experience years strong ability across help make new using use well able etc ensure based level like within want looking great high good part best day days per'.split(' '));
+function renderMatch(){
+  const jd=$('jd').value.toLowerCase();if(jd.trim().length<40){$('mres').innerHTML='';return}
+  const cnt={};(jd.match(/[a-z][a-z+#.\-]{2,}/g)||[]).forEach(w=>{w=w.replace(/[.\-]+$/,'');if(w.length>3&&!STOP.has(w))cnt[w]=(cnt[w]||0)+1});
+  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,24).map(x=>x[0]);
+  const have=cvText().toLowerCase();const hit=top.filter(w=>have.includes(w));
+  $('mres').innerHTML=`<div class="row" style="align-items:baseline;margin-top:14px;gap:12px"><span class="score">${top.length?Math.round(hit.length/top.length*100):0}%</span><span>of the job's ${top.length} most repeated words are in your resume. Green ones are covered; think about adding the rest where they are true for you.</span></div>
+   <div class="kw">${top.map(w=>`<span class="${hit.includes(w)?'ok':''}">${esc(w)}</span>`).join('')}</div>`;
+}
+$('jd').addEventListener('input',renderMatch);
+
+/* ---------- Claude: find & apply ---------- */
+let sample=null,canSearch=false,found=[],cur=null,ctl=null;
+(async()=>{try{sample=await window.claude?.use('sample');if(sample){const l=await sample.limits?.();canSearch=!!l?.webSearch}}catch{}
+  $('fmsg').textContent=sample?(canSearch?'Searches live listings across job sites.':'Live search is not available here; results come from what Claude already knows.'):'Add an Anthropic API key in Settings to search live listings, or use the job board links below.';
+  $('fd-go').disabled=!sample;})();
+$('ff').addEventListener('submit',async e=>{
+  e.preventDefault();if(!sample)return;
+  const r=$('fd-role').value.trim(),l=$('fd-loc').value.trim(),x=$('fd-x').value.trim();
+  $('fd-go').disabled=true;$('fmsg').textContent='Searching current listings… this can take up to a minute.';$('res').innerHTML='';
+  try{
+    const v=await sample.json(`Search the web for currently open job postings. Role: "${r}". Location: "${l||'any'}".${x?` Also: ${x}.`:''} Today is ${today()}; prefer postings from the last 30 days and skip ones that look closed.
+Return only JSON: {"jobs":[{"title":"","company":"","location":"","salary":"","posted":"","url":"","source":"","summary":""}]} with up to 8 real postings you found. "url" is the https link to that posting or its listing page. "salary" and "posted" are "" when not stated. "source" is the site name. "summary" is one plain sentence about the role. Never invent a posting.`,{webSearch:canSearch,modelTier:'default'});
+    found=(v?.jobs||[]).filter(j=>j&&j.title&&j.company).slice(0,8);
+    $('fmsg').textContent=found.length?`Found ${found.length} roles. Save the ones you like, then use Help me apply.`:'No matching roles found. Try a broader role or location.';
+    renderFound();
+  }catch(err){$('fmsg').textContent=err?.code==='rate_limited'?'Too many searches just now. Wait a minute and try again.':err?.code==='not_granted'?'Search needs your permission to ask Claude.':'The search did not finish. Please try again.'}
+  $('fd-go').disabled=false;
+});
+const has=f=>jobs.some(j=>!j.sample&&(f.url&&j.link===f.url||j.title===f.title&&j.company===f.company));
+function renderFound(){
+  $('res').innerHTML=found.map((f,i)=>{const u=/^https:\/\//.test(f.url||'')?f.url:'';const got=has(f);
+   return `<article class="job${got?' got':''}" style="--c:var(--g)"><h3>${esc(f.title)}</h3>
+    <div class="meta">${esc([f.company,f.location,f.salary].filter(Boolean).join(' · '))}</div>
+    ${f.summary?`<p>${esc(f.summary)}</p>`:''}<div class="src">${esc([f.source,f.posted&&'Posted '+f.posted].filter(Boolean).join(' · '))}</div>
+    <div class="row">${got?'<span class="src">In your tracker</span>':`<button data-i="${i}" data-a="save">Save</button><button class="pri" data-i="${i}" data-a="apply">Save & apply</button>`}${u?`<a href="${esc(u)}" target="_blank" rel="noopener">View posting</a>`:''}</div></article>`}).join('');
+}
+$('res').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!ready)return;const f=found[+b.dataset.i];
+  dropSamples();const j={id:'j'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:f.title,company:f.company,location:f.location||'',salary:f.salary||'',link:/^https:\/\//.test(f.url||'')?f.url:'',status:'saved',date:today(),notes:f.summary||''};
+  jobs.push(j);saveJob(j);renderAll();renderFound();if(b.dataset.a==='apply')openAp(j);else toast('Saved “'+j.title+'”');
+});
+const PROMPTS={
+ prep:'Write a very short, crisp interview prep note for this role. Search the web for the company. Plain text, under 170 words, exactly these headings with short bullets: COMPANY (4 bullets: what they do, founded and where, size or funding, one recent news item with its month), THE ROLE NEEDS (top 5 requirements from the job, a few words each), LIKELY QUESTIONS (3), ASK THEM (2). No intro, no filler. Mark anything unconfirmed as "unconfirmed".',
+ cover:'Write a cover letter for this job, under 250 words, in the first person as the resume owner. Open with why this role, then two short paragraphs linking real resume experience to the job, then a brief close. Use only facts from the resume; never invent employers, numbers, tools or credentials. Write full forms, not contractions (I have, not I\'ve). Plain text. Address it to "Dear Hiring Manager," unless the description names a person.',
+ tailor:'Show how to tailor the resume to this job. Plain text with three headings: SUMMARY (a rewritten 2–3 sentence summary), BULLETS (4–6 rewritten achievement bullets taken only from the existing resume, using the job\'s own words where they are true), and SKILLS TO MENTION (skills the job asks for that the resume should name, if the person really has them). Never invent experience.',
+ answers:'Write answers to the questions application forms usually ask for this role: 1) Why do you want this role? 2) Why this company? 3) Describe a relevant achievement. 4) Salary expectations — say what to consider rather than a number. Each answer 60–120 words, first person, using only resume facts. Full forms, not contractions. Plain text with the questions as headings.'};
+function openAp(j){
+  cur=j;$('ap-h').textContent=j.title;$('ap-meta').textContent=[j.company,j.location,j.salary].filter(Boolean).join(' · ');
+  $('ap-jd').value=j.jd||'';$('ap-out').value=j.drafts?.cover||'';$('ap-msg').textContent=cvSample?'Your resume still has sample content. Update it in the Resume tab first.':'';
+  $('ap-link').innerHTML=/^https:\/\//.test(j.link||'')?`<a class="links" href="${esc(j.link)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;min-height:44px;padding:0 12px">Open posting</a>`:'';
+  for(const b of $('ap-steps').children){b.setAttribute('aria-pressed',b.dataset.k==='cover'&&!!j.drafts?.cover);b.disabled=!sample}
+  if(!sample)$('ap-msg').textContent='Add an Anthropic API key in Settings to use drafting and prep notes.';
+  $('ap-src').innerHTML='';for(const i of['iv-mail','iv-when','iv-type','iv-with','iv-where','iv-notes'])$(i).value='';$('iv-msg').textContent='';renderIvList();
+  $('ap').hidden=false;$('ap-jd').focus();
+}
+function closeAp(){ctl?.abort();$('ap').hidden=true;cur=null}
+$('ap-x').onclick=closeAp;$('ap').addEventListener('click',e=>{if(e.target.id==='ap')closeAp()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ap').hidden)closeAp()});
+$('ap-steps').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b||!cur||!sample)return;const k=b.dataset.k,j=cur;
+  for(const x of $('ap-steps').children)x.setAttribute('aria-pressed',x===b);
+  if(k==='prep'&&!j.drafts?.prep){const p=inbox?.prep&&Object.entries(inbox.prep).find(([c])=>c.toLowerCase()===(j.company||'').toLowerCase());if(p){j.drafts={...(j.drafts||{}),prep:p[1]}}}
+  if(j.drafts?.[k]){$('ap-out').value=j.drafts[k];$('ap-msg').textContent='Saved draft. Click again to write a new one.';if(!b.dataset.fresh){b.dataset.fresh=1;return}}
+  delete b.dataset.fresh;ctl?.abort();ctl=new AbortController();
+  const jd=$('ap-jd').value.trim();
+  $('ap-out').value='';$('ap-src').innerHTML='';$('ap-msg').textContent=k==='prep'?'Researching the company… this can take up to a minute.':'Writing…';
+  const jobTxt=`JOB: ${j.title} at ${j.company}${j.location?' ('+j.location+')':''}\n${jd?'JOB DESCRIPTION:\n'+jd:'No description given; work from the title and company only and keep it general.'}`;
+  try{
+    const r=await sample(k==='prep'?`${PROMPTS.prep}\n\n${jobTxt}`:`${PROMPTS[k]}\n\nRESUME:\n${cvText()}\n\n${jobTxt}`,{signal:ctl.signal,modelTier:'default',cache:false,webSearch:k==='prep'&&canSearch,onText:({text})=>{if(cur===j)$('ap-out').value=text}});
+    if(cur===j){$('ap-out').value=r.text;$('ap-msg').textContent=k==='prep'?'Prep note ready. Save it to keep it with this job.':'Draft ready. Edit it here, then copy or save it.';showSrc(r.sources)}
+  }catch(err){if(err?.name!=='AbortError'&&cur===j)$('ap-msg').textContent=err?.code==='rate_limited'?'Too many requests just now. Wait a minute and try again.':'The draft did not finish. Please try again.'}
+});
+function showSrc(s){const ok=(s||[]).filter(x=>/^https?:\/\//.test(x.url||'')).slice(0,5);
+  $('ap-src').innerHTML=ok.length?'<span style="align-self:center;color:var(--sub)">Sources:</span>'+ok.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc((x.title||x.url).slice(0,50))}</a>`).join(''):''}
+
+/* ---------- interviews ---------- */
+const fmtD=d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}),fmtT=d=>d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const pad=n=>String(n).padStart(2,'0'),gstamp=d=>`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+function gcal(j,v){const d=new Date(v.when),e=new Date(+d+3600000);let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch{}
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(`Interview: ${j.title} at ${j.company}`)+'&dates='+gstamp(d)+'/'+gstamp(e)+(tz?'&ctz='+encodeURIComponent(tz):'')+'&details='+encodeURIComponent([v.type,v.with&&'With '+v.with,v.where,v.notes].filter(Boolean).join('\n'))+'&location='+encodeURIComponent(v.where||'')}
+function renderIvs(){
+  const now=Date.now()-2*3600000,all=[];
+  jobs.forEach(j=>(j.interviews||[]).forEach(v=>{const t=+new Date(v.when);if(t>=now)all.push({j,v,t})}));
+  all.sort((a,b)=>a.t-b.t);
+  $('ivs').innerHTML=all.length?all.map(({j,v,t})=>{const d=new Date(t),days=Math.round((new Date(d).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/864e5);
+    const w=/^https:\/\//.test(v.where||'')?`<a href="${esc(v.where)}" target="_blank" rel="noopener">Join link</a>`:esc(v.where||'');
+    return `<div class="iv"><div class="d">${esc(fmtD(d).split(' ')[0])}<b>${d.getDate()}</b>${esc(d.toLocaleDateString('en-GB',{month:'short'}))}</div>
+     <h3>${esc(j.title)}</h3><div class="meta">${esc(j.company)} · ${esc(fmtT(d))}${v.type?' · '+esc(v.type):''}</div>
+     <div class="meta ${days<=2?'soon':''}">${days===0?'Today':days===1?'Tomorrow':'In '+days+' days'}${v.with?' · with '+esc(v.with):''}</div>
+     <div class="row"><button class="pri" data-prep="${esc(j.id)}">Prep note</button><a href="${esc(gcal(j,v))}" target="_blank" rel="noopener">Add to Google Calendar</a>${w?' '+w:''}</div></div>`}).join('')
+   :'<p class="empty" style="padding:6px 0">No interviews scheduled yet. Open Help me apply on a job and paste the invitation email to add one.</p>';
+}
+$('ivs').addEventListener('click',e=>{const b=e.target.closest('[data-prep]');if(!b)return;const j=jobs.find(x=>x.id===b.dataset.prep);if(!j)return;openAp(j);$('ap-steps').querySelector('[data-k=prep]').click()});
+function renderIvList(){const j=cur;if(!j)return;const l=(j.interviews||[]).slice().sort((a,b)=>a.when.localeCompare(b.when));
+  $('iv-list').innerHTML=l.map(v=>`<div class="row" style="align-items:center;border-top:1px solid var(--line);padding-top:8px"><span style="flex:1">${esc(fmtD(new Date(v.when))+', '+fmtT(new Date(v.when)))}${v.type?' · '+esc(v.type):''}${v.with?' · '+esc(v.with):''}</span><button class="del" data-ivd="${esc(v.id)}">Remove</button></div>`).join('')}
+$('iv-list').addEventListener('click',e=>{const b=e.target.closest('[data-ivd]');if(!b||!cur)return;cur.interviews=cur.interviews.filter(v=>v.id!==b.dataset.ivd);if(!cur.sample)saveJob(cur);renderIvList();renderAll()});
+$('iv-read').onclick=async()=>{
+  const m=$('iv-mail').value.trim();if(!m){$('iv-msg').textContent='Paste the email first.';return}if(!sample){$('iv-msg').textContent='Add an Anthropic API key in Settings to read emails, or fill in the details yourself.';return}
+  $('iv-read').disabled=true;$('iv-msg').textContent='Reading…';
+  try{const v=await sample.json(`Extract the interview details from this email. Today is ${today()} (use it to resolve days like "next Tuesday"). Return only JSON {"when":"YYYY-MM-DDTHH:MM","type":"","with":"","where":"","notes":""}. "when" is the start time as written in the email, or "" if no exact time is given (put offered slots in notes). "where" is the address or video link. "notes" is under 20 words: stage, length, what to prepare.\n\nEMAIL:\n${m}`,{modelTier:'quick'});
+    $('iv-when').value=/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v?.when||'')?v.when:'';$('iv-type').value=v?.type||'';$('iv-with').value=v?.with||'';$('iv-where').value=v?.where||'';$('iv-notes').value=v?.notes||'';
+    $('iv-msg').textContent=$('iv-when').value?'Check the details, then press Add interview.':'No exact time found. Fill in the date and time, then press Add interview.';
+  }catch{$('iv-msg').textContent='Could not read that email. Please fill in the details yourself.'}
+  $('iv-read').disabled=false;
+};
+$('iv-add').onclick=()=>{if(!cur)return;const w=$('iv-when').value;if(!w){$('iv-msg').textContent='Add the date and time first.';return}
+  cur.interviews=[...(cur.interviews||[]),{id:'i'+Date.now().toString(36),when:w,type:$('iv-type').value.trim(),with:$('iv-with').value.trim(),where:$('iv-where').value.trim(),notes:$('iv-notes').value.trim()}];
+  if(['saved','applied'].includes(cur.status))cur.status='interview';if(!cur.sample)saveJob(cur);
+  for(const i of['iv-mail','iv-when','iv-type','iv-with','iv-where','iv-notes'])$(i).value='';$('iv-msg').textContent='Interview added.';renderIvList();renderAll()};
+
+$('ap-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('ap-out').value);$('ap-msg').textContent='Copied.'}catch{$('ap-msg').textContent='Copy was blocked. Select the text and copy it instead.'}};
+$('ap-save').onclick=()=>{if(!cur)return;const k=[...$('ap-steps').children].find(x=>x.getAttribute('aria-pressed')==='true')?.dataset.k||'cover';
+  cur.jd=$('ap-jd').value;cur.drafts={...(cur.drafts||{}),[k]:$('ap-out').value};if(!cur.sample)saveJob(cur);$('ap-msg').textContent='Saved to this job.'};
+$('ap-done').onclick=()=>{if(!cur)return;cur.status='applied';cur.date=today();cur.jd=$('ap-jd').value;if(!cur.sample)saveJob(cur);renderAll();renderFound();toast('Marked “'+cur.title+'” as applied');closeAp()};
+
+/* ---------- tabs ---------- */
+function show(v){const cvOn=v==='resume';$('v-jobs').hidden=cvOn;$('v-cv').hidden=!cvOn;$('t-jobs').setAttribute('aria-selected',!cvOn);$('t-cv').setAttribute('aria-selected',cvOn)}
+$('t-jobs').onclick=()=>{history.replaceState(null,'','#jobs');show('jobs')};
+$('t-cv').onclick=()=>{history.replaceState(null,'','#resume');show('resume')};
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+show(location.hash.slice(1));
+
+addEventListener('claude:export',e=>e.detail.setRows('#list',jobs.map(j=>({Title:j.title,Company:j.company,Location:j.location,Salary:j.salary,Status:(SC[j.status]||ST[0])[1],Date:j.date,Link:j.link,Notes:j.notes}))));
+renderAll();
+/* ---------- settings ---------- */
+const KEY='job-hub-key';
+$('t-set').onclick=()=>{$('set').hidden=!$('set').hidden;try{$('set-key').value=localStorage.getItem(KEY)?'••••••••':''}catch{}};
+$('set-save').onclick=()=>{const k=$('set-key').value.trim();if(!k.startsWith('sk-')){$('set-msg').textContent='That does not look like an API key.';return}try{localStorage.setItem(KEY,k);location.reload()}catch{$('set-msg').textContent='This browser blocked saving the key.'}};
+$('set-clear').onclick=()=>{try{localStorage.removeItem(KEY)}catch{}location.reload()};
+$('set-exp').onclick=()=>{const b=new Blob([JSON.stringify({jobs:jobs.filter(j=>!j.sample),cv:cvSample?null:cv},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='job-hub-data-'+today()+'.json';a.click();$('set-msg').textContent='Saved a backup file.'};
+$('set-imp-l').onclick=()=>$('set-imp').click();
+$('set-imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.jobs))throw 0;jobs=d.jobs;if(d.cv){cv=d.cv;cvSample=false}lsWrite();renderAll();renderEd();$('set-msg').textContent='Imported '+jobs.length+' jobs.'}catch{$('set-msg').textContent='That file is not a job hub backup.'}};
+
+/* ---------- inbox from Claude Code (data/inbox.json) ---------- */
+let inbox=null;
+async function loadInbox(){
+  try{const r=await fetch('data/inbox.json',{cache:'no-store'});if(!r.ok)return;inbox=await r.json()}catch{return}
+  const leads=(inbox.leads||[]).filter(f=>f&&f.title&&f.company);
+  if(leads.length&&!found.length){found=leads;renderFound();$('fmsg').textContent=`${leads.length} roles found by Claude Code${inbox.updated?' on '+inbox.updated:''}.`}
+  const ivs=(inbox.interviews||[]).filter(v=>v&&v.when&&v.company);let added=0;
+  for(const v of ivs){const c=v.company.toLowerCase();const j=jobs.find(x=>!x.sample&&(x.company||'').toLowerCase()&&(c.includes(x.company.toLowerCase())||x.company.toLowerCase().includes(c)));
+    if(!j||(j.interviews||[]).some(x=>x.when===v.when))continue;
+    j.interviews=[...(j.interviews||[]),{id:'i'+Date.now().toString(36)+added,when:v.when,type:v.type||'',with:v.with||'',where:v.where||'',notes:v.notes||'From email'}];
+    if(['saved','applied'].includes(j.status))j.status='interview';saveJob(j);added++}
+  if(added){renderAll();toast(added+' interview'+(added>1?'s':'')+' added from email')}
+}
+init();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
