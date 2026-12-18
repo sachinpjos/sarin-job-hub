@@ -24,6 +24,7 @@ Sachin (his brother) builds and maintains it; Sarin is the person who uses it.
 ### How the app stores data
 - Jobs and resume live in the browser's `localStorage` (key `job-hub-v1`). Nothing is on a server.
 - Settings has **Export my data** / **Import data** (JSON backup) — this is also how to move data between devices.
+- An uploaded resume file (PDF/.docx, under 1.5 MB) is kept in `localStorage` key `job-hub-file` so Sarin can download it again. PDF and Word text are read in the browser with pdf.js and mammoth from cdnjs.
 - The API key is in `localStorage` key `job-hub-key`. Never commit a key, never write one into any file.
 
 ### `data/inbox.json` format

@@ -205,6 +205,12 @@ aside h2,.list h2{font-size:22px;margin-bottom:14px}
   <div class="cv">
     <div class="ed" id="ed"></div>
     <div>
+      <div class="up box" style="margin-bottom:14px">
+        <h2 style="font-size:20px;margin-bottom:6px">Upload your resume</h2>
+        <p style="margin:0 0 10px;font-size:14px;color:var(--sub)">PDF, Word (.docx) or text. Claude reads it and fills in the fields below. Check every field afterwards.</p>
+        <div class="row" style="align-items:center"><button class="pri" id="up-btn">Choose file</button><input id="up-file" type="file" accept=".pdf,.docx,.txt,.md" hidden><span id="up-msg" style="font-size:14px;color:var(--sub)"></span><button id="up-undo" hidden>Undo</button></div>
+        <div id="up-orig" style="margin-top:8px;font-size:14px"></div>
+      </div>
       <div class="ptools"><button id="cp-txt">Copy as text</button><span id="cpmsg" style="font-size:14px;color:var(--sub)"></span></div>
       <p class="samp" id="cvsamp" hidden>Sample content — edit the fields to make it yours.</p>
       <article class="paper" id="paper"></article>
@@ -546,6 +552,55 @@ $('ap-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('ap-out
 $('ap-save').onclick=()=>{if(!cur)return;const k=[...$('ap-steps').children].find(x=>x.getAttribute('aria-pressed')==='true')?.dataset.k||'cover';
   cur.jd=$('ap-jd').value;cur.drafts={...(cur.drafts||{}),[k]:$('ap-out').value};if(!cur.sample)saveJob(cur);$('ap-msg').textContent='Saved to this job.'};
 $('ap-done').onclick=()=>{if(!cur)return;cur.status='applied';cur.date=today();cur.jd=$('ap-jd').value;if(!cur.sample)saveJob(cur);renderAll();renderFound();toast('Marked “'+cur.title+'” as applied');closeAp()};
+
+/* ---------- resume upload ---------- */
+const RF='job-hub-file',PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PDFW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',MAM='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+let prevCv=null;
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('load'));document.head.appendChild(s)});
+async function fileText(f){
+  const n=f.name.toLowerCase();
+  if(n.endsWith('.pdf')){if(!window.pdfjsLib){await loadScript(PDFJS);pdfjsLib.GlobalWorkerOptions.workerSrc=PDFW}
+    const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let t='';
+    for(let i=1;i<=pdf.numPages;i++){const c=await(await pdf.getPage(i)).getTextContent();t+=c.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n'}return t}
+  if(n.endsWith('.docx')){if(!window.mammoth)await loadScript(MAM);return(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value}
+  if(/\.(txt|md)$/.test(n))return f.text();
+  throw new Error('type');
+}
+const str=v=>typeof v==='string'?v:v==null?'':Array.isArray(v)?v.join('\n'):String(v);
+function showOrig(){let o=null;try{o=JSON.parse(localStorage.getItem(RF)||'null')}catch{}
+  $('up-orig').innerHTML=o?`Original file: <a href="${esc(o.data)}" download="${esc(o.name)}">${esc(o.name)}</a> — download it to attach to applications.`:''}
+$('up-btn').onclick=()=>$('up-file').click();
+$('up-file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const m=$('up-msg');$('up-undo').hidden=true;
+  if(f.size>8e6){m.textContent='That file is over 8 MB. Please use a smaller one.';return}
+  m.textContent='Reading '+f.name+'…';
+  let text='';
+  try{text=(await fileText(f)).replace(/[ \t]+\n/g,'\n').trim()}
+  catch(err){m.textContent=err.message==='type'?'Please choose a PDF, Word (.docx) or text file.':'Could not read that file. Try saving it as PDF or .docx again.';return}
+  if(text.length<60){m.textContent='No text found in that file. If it is a scanned image, please upload a PDF or Word version with real text.';return}
+  if(f.size<1.5e6){const r=new FileReader();r.onload=()=>{try{localStorage.setItem(RF,JSON.stringify({name:f.name,data:r.result}));showOrig()}catch{}};r.readAsDataURL(f)}
+  if(!sample){m.textContent='Saved the file. Add an Anthropic API key in Settings so Claude can fill in the fields from it.';return}
+  m.textContent='Claude is filling in your resume…';$('up-btn').disabled=true;
+  try{
+    const v=await sample.json(`Turn this resume into JSON. Use only what the resume says: never invent or improve anything, and leave a field "" if it is missing. Return only JSON:
+{"name":"","headline":"short professional title","email":"","phone":"","location":"","links":"websites or LinkedIn, comma separated","summary":"","skills":"comma separated","exp":[{"role":"","org":"","dates":"","points":"one achievement or duty per line"}],"edu":[{"course":"","school":"","dates":""}]}
+List jobs and education newest first. Keep certificates and tickets in skills if there is no better place.
+
+RESUME:
+${text.slice(0,20000)}`,{modelTier:'default'});
+    prevCv=JSON.parse(JSON.stringify(cv));
+    const next={};for(const k of['name','headline','email','phone','location','links','summary','skills'])next[k]=str(v?.[k]);
+    next.exp=(Array.isArray(v?.exp)?v.exp:[]).map(x=>({role:str(x?.role),org:str(x?.org),dates:str(x?.dates),points:str(x?.points)}));
+    next.edu=(Array.isArray(v?.edu)?v.edu:[]).map(x=>({course:str(x?.course),school:str(x?.school),dates:str(x?.dates)}));
+    if(!next.name&&!next.exp.length)throw 0;
+    cv=next;cvSample=false;renderEd();saveCv();
+    m.textContent='Done. Your resume is filled in. Please check every field.';$('up-undo').hidden=false;
+  }catch(err){m.textContent=err?.code==='rate_limited'?'Too many requests just now. Wait a minute and try again.':'Claude could not read the resume this time. Please try again.'}
+  $('up-btn').disabled=false;
+};
+$('up-undo').onclick=()=>{if(!prevCv)return;cv=prevCv;prevCv=null;renderEd();saveCv();$('up-undo').hidden=true;$('up-msg').textContent='Put back the resume you had before.'};
+showOrig();
 
 /* ---------- tabs ---------- */
 function show(v){const cvOn=v==='resume';$('v-jobs').hidden=cvOn;$('v-cv').hidden=!cvOn;$('t-jobs').setAttribute('aria-selected',!cvOn);$('t-cv').setAttribute('aria-selected',cvOn)}
